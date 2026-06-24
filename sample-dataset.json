@@ -1,0 +1,10 @@
+[
+  { "id": "ds_demo_001", "diagnosis": "Anisometropic amblyopia, right eye", "label": "condition", "source": "pilot_cohort_2024", "verified": true },
+  { "id": "ds_demo_002", "diagnosis": "Mild myopia, both eyes", "label": "condition", "source": "pilot_cohort_2024", "verified": true },
+  { "id": "ds_demo_003", "diagnosis": "Normal — false referral", "label": "normal", "source": "pilot_cohort_2024", "verified": true },
+  { "id": "ds_demo_004", "diagnosis": "Intermittent exotropia", "label": "condition", "source": "pilot_cohort_2024", "verified": true },
+  { "id": "ds_demo_005", "diagnosis": "Hyperopic astigmatism", "label": "condition", "source": "pilot_cohort_2024", "verified": true },
+  { "id": "ds_demo_006", "diagnosis": "Normal", "label": "normal", "source": "pilot_cohort_2024", "verified": true },
+  { "id": "ds_demo_007", "diagnosis": "Strabismic amblyopia", "label": "condition", "source": "pilot_cohort_2024", "verified": true },
+  { "id": "ds_demo_008", "diagnosis": "Congenital esotropia", "label": "condition", "source": "pilot_cohort_2024", "verified": true }
+]

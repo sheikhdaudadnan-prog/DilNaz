@@ -1,0 +1,9 @@
+{
+  "name": "DilNaz",
+  "short_name": "DilNaz",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#0f3d33",
+  "icons": []
+}
