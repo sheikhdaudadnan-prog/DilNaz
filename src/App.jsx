@@ -368,14 +368,37 @@ const CompleteProfile = ({ role, auth, onComplete, onBack }) => {
   // Geo-location is captured automatically at enrolment (spec requirement).
   const [enrollLoc, setEnrollLoc] = useState(null);
   const [locStatus, setLocStatus] = useState('idle');
+  const [locError, setLocError] = useState('');
   const captureLoc = () => {
     setLocStatus('loading');
-    if (!navigator.geolocation) { setLocStatus('error'); return; }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => { setEnrollLoc({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy }); setLocStatus('ok'); },
-      () => setLocStatus('error'),
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    setLocError('');
+    if (!navigator.geolocation) {
+      setLocError('Geolocation is not supported by this browser.');
+      setLocStatus('error');
+      return;
+    }
+    const onSuccess = (pos) => {
+      setEnrollLoc({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy });
+      setLocStatus('ok');
+    };
+    const onError = (err) => {
+      const msgs = {
+        1: 'Location permission denied. Please allow location access in your browser settings.',
+        2: 'Location unavailable. Make sure GPS is enabled and try again.',
+        3: 'Location request timed out. Move to an open area and tap Retry.',
+      };
+      setLocError(msgs[err.code] || 'Could not get location. Tap to retry.');
+      setLocStatus('error');
+    };
+    // Try high-accuracy first; allow a recent cached fix (maximumAge 60 s) so it resolves quickly indoors
+    navigator.geolocation.getCurrentPosition(onSuccess, (err) => {
+      if (err.code === 2 || err.code === 3) {
+        // Fall back: accept any cached position before giving up
+        navigator.geolocation.getCurrentPosition(onSuccess, onError, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+      } else {
+        onError(err);
+      }
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
   };
   useEffect(() => { if (!isDoctor) captureLoc(); }, []);
 
@@ -474,7 +497,7 @@ const CompleteProfile = ({ role, auth, onComplete, onBack }) => {
                     <p className="text-xs text-stone-500 font-mono">{enrollLoc.lat.toFixed(4)}, {enrollLoc.lng.toFixed(4)} · ±{Math.round(enrollLoc.acc)}m</p>
                   </>}
                   {locStatus === 'loading' && <p className="text-sm text-stone-600">Capturing location…</p>}
-                  {locStatus === 'error' && <p className="text-sm text-rose-700">Location unavailable. Tap to retry.</p>}
+                  {locStatus === 'error' && <p className="text-sm text-rose-700">{locError || 'Location unavailable. Tap to retry.'}</p>}
                   {locStatus === 'idle' && <p className="text-sm text-stone-600">Tap to capture GPS</p>}
                 </div>
                 {locStatus !== 'loading' && (
