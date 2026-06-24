@@ -657,12 +657,18 @@ const computeAge = (dob) => {
 
 const cleanValue = (v) => v.replace(/[•·|]+/g, ' ').replace(/\s{2,}/g, ' ').replace(/[\s:.\-]+$/, '').trim();
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // Pull a value that follows a label, on the same line or the next line.
+// Tries label at start of line first (precise), then label + colon anywhere in the line (handles
+// Smart NID where OCR outputs e.g. "EN Name: Karim" or "Blood Group: B+ ID NO: 1234567890").
 const valueForLabels = (lines, labels) => {
   for (let i = 0; i < lines.length; i++) {
     for (const lab of labels) {
-      const re = new RegExp('^\\s*' + lab + '\\s*[:：\\-]?\\s*(.*)$', 'i');
-      const m = lines[i].match(re);
+      const esc = escapeRegex(lab);
+      const reStrict = new RegExp('^\\s*' + esc + '\\s*[:：\\-]?\\s*(.*)$', 'i');
+      const reLoose  = new RegExp('(?:^|\\s)' + esc + '\\s*[:：]\\s*(.+)', 'i');
+      const m = lines[i].match(reStrict) || lines[i].match(reLoose);
       if (m) {
         const inline = cleanValue(m[1] || '');
         if (inline.length > 1) return inline;
@@ -682,13 +688,25 @@ const parseDocumentText = (raw, docType) => {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   const out = {};
 
-  out.name = valueForLabels(lines, ["name of the child", "child's name", "student name", "student's name", "full name", "name", "নাম", "শিক্ষার্থীর নাম"]);
-  out.motherName = valueForLabels(lines, ["mother's name", "mother name", "mother", "মাতার নাম", "মায়ের নাম", "মাতা"]);
-  out.fatherName = valueForLabels(lines, ["father's name", "father name", "father", "পিতার নাম", "বাবার নাম", "পিতা"]);
-  out.address = valueForLabels(lines, ["present address", "permanent address", "address", "ঠিকানা", "স্থায়ী ঠিকানা", "বর্তমান ঠিকানা"]);
+  out.name = valueForLabels(lines, [
+    "name of the child", "child's name", "student name", "student's name",
+    "full name", "name (en)", "name", "নাম", "শিক্ষার্থীর নাম",
+  ]);
+  out.motherName = valueForLabels(lines, [
+    "mother's name", "mother name", "mother", "মাতার নাম", "মায়ের নাম", "মাতা",
+  ]);
+  out.fatherName = valueForLabels(lines, [
+    "father's name", "father name", "father", "পিতার নাম", "বাবার নাম", "পিতা",
+  ]);
+  out.address = valueForLabels(lines, [
+    "present address", "permanent address", "address",
+    "ঠিকানা", "স্থায়ী ঠিকানা", "বর্তমান ঠিকানা",
+  ]);
 
   // Date of birth -> age
-  const dobStr = valueForLabels(lines, ["date of birth", "birth date", "d.o.b", "dob", "জন্ম তারিখ", "জন্ম তারিখ"]);
+  const dobStr = valueForLabels(lines, [
+    "date of birth", "birth date", "d\\.o\\.b", "dob", "জন্ম তারিখ",
+  ]);
   const dob = parseDate(dobStr) || parseDate(text);
   if (dob) { out._dob = dob.toISOString(); out.age = String(computeAge(dob)); }
 
@@ -696,15 +714,33 @@ const parseDocumentText = (raw, docType) => {
   const phoneMatch = text.match(/(\+?880\s?1\d{9}|\b01\d{9}\b)/);
   if (phoneMatch) out.phone = phoneMatch[0].replace(/^\+?880\s?/, '0').replace(/\s/g, '');
 
-  // Birth registration / NID: longest digit run of length >= 10 that isn't the phone
-  const digitsField = text.replace(/[^\d\s]/g, ' ');
-  const candidates = (digitsField.match(/\d[\d\s]{8,}\d/g) || [])
-    .map(c => c.replace(/\s/g, ''))
-    .filter(d => d.length >= 10 && d !== out.phone);
-  if (candidates.length) {
-    // Prefer 17 (birth reg) or 10/13/17 (NID); otherwise the longest
-    const preferred = candidates.find(d => d.length === 17) || candidates.sort((a,b)=>b.length-a.length)[0];
-    out.nid = preferred;
+  // NID number — try labeled extraction first (most reliable for Smart NID)
+  const nidLabeled = valueForLabels(lines, [
+    "id no", "nid no", "nid number", "national id no", "voter id no",
+    "national id", "voter id", "id",
+    "জাতীয় পরিচয়পত্র নং", "জাতীয় পরিচয় নং", "পরিচয় নং", "আইডি নং", "ভোটার আইডি নং",
+  ]);
+  if (nidLabeled) {
+    const digits = nidLabeled.replace(/\D/g, '');
+    if (digits.length >= 8) out.nid = digits;
+  }
+
+  // Fallback: blind digit scan when no label found
+  if (!out.nid) {
+    const digitsField = text.replace(/[^\d\s]/g, ' ');
+    const candidates = (digitsField.match(/\d[\d\s]{7,}\d/g) || [])
+      .map(c => c.replace(/\s/g, ''))
+      .filter(d => d.length >= 8 && d !== out.phone);
+    if (candidates.length) {
+      // Smart NID = 10 digits; old NID = 13 or 17; birth reg = 17
+      // Prefer 10 first (Smart NID), then 17 (birth reg), then longest
+      const preferred =
+        candidates.find(d => d.length === 10) ||
+        candidates.find(d => d.length === 17) ||
+        candidates.find(d => d.length === 13) ||
+        candidates.sort((a, b) => b.length - a.length)[0];
+      out.nid = preferred;
+    }
   }
 
   // Strip empties
@@ -712,8 +748,7 @@ const parseDocumentText = (raw, docType) => {
   return out;
 };
 
-// A clearly-labeled sample so the parser/autofill can be demonstrated when live OCR
-// can't run in the sandbox. Not presented as a real scan.
+// Sample texts for parser demonstration when live OCR can't run.
 const SAMPLE_DOC_TEXT = `Government of the People's Republic of Bangladesh
 Office of the Registrar, Birth & Death Registration
 Birth Registration No : 2018 8534 1029 38451
@@ -723,6 +758,17 @@ Father's Name : Imran Rahman
 Mother's Name : Nasrin Akhter
 Permanent Address : House 12, Road 5, Mirpur, Dhaka
 Contact : 01712345678`;
+
+// Typical OCR output from the front face of a Bangladesh Smart NID card.
+const SAMPLE_NID_TEXT = `People's Republic of Bangladesh
+National ID Card
+Name: Nasrin Akhter
+নাম: নাসরিন আক্তার
+Father: Md. Imran Rahman
+Mother: Fatema Begum
+Date of Birth: 14 Mar 1985
+Blood Group: B+
+ID NO: 1985302157`;
 
 const loadTesseract = () => new Promise((resolve, reject) => {
   if (window.Tesseract) return resolve(window.Tesseract);
@@ -736,6 +782,7 @@ const loadTesseract = () => new Promise((resolve, reject) => {
 
 const DOC_TYPES = [
   { id: 'birth', label: 'Birth certificate' },
+  { id: 'nid', label: 'Smart NID' },
   { id: 'studentId', label: 'Student ID card' },
   { id: 'form', label: 'Registration form' },
 ];
@@ -770,8 +817,10 @@ const OcrScanner = ({ defaultType = 'birth', onApply, onClose }) => {
   };
 
   const runSample = () => {
-    const parsed = parseDocumentText(SAMPLE_DOC_TEXT, 'birth');
-    setRawText(SAMPLE_DOC_TEXT);
+    const sampleText = docType === 'nid' ? SAMPLE_NID_TEXT : SAMPLE_DOC_TEXT;
+    const sampleType = docType === 'nid' ? 'nid' : 'birth';
+    const parsed = parseDocumentText(sampleText, sampleType);
+    setRawText(sampleText);
     setFields(parsed);
     setImage(null);
     setStage('review');
